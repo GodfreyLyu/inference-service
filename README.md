@@ -154,7 +154,9 @@ render node/device permissions; CPU testing does not establish GPU readiness.
 
 [deploy/inference.yaml](deploy/inference.yaml) is a single-instance Kubernetes
 starting template, not an applied deployment. Supply your own model PVC, immutable
-image digest, render-node permissions and namespace. It uses Recreate strategy:
+image digest and namespace. It targets a local-k8s-platform environment with its GPU
+device plugin enabled: the Pod requests one `devic.es/dri` slot instead of mounting
+`/dev/dri` from the host, so it runs under restricted Pod Security. It uses Recreate strategy:
 clients must send start/get/cancel to the same instance endpoint. One active native
 generation is enforced; increasing replicas without durable affinity/routing is
 unsupported. Probe, resource, persistence and graceful-exit settings are explicit.

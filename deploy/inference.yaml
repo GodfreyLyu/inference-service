@@ -1,4 +1,8 @@
 # Single instance template. Supply an immutable image digest and a provisioned model PVC.
+# Targets a local-k8s-platform environment with gpu.enabled: deploy into the application
+# namespace (restricted Pod Security, default-deny NetworkPolicy). The GPU render node is
+# allocated by the platform's device plugin as the extended resource devic.es/dri, so the
+# Pod needs no hostPath and no privileges.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,9 +19,11 @@ spec:
     spec:
       terminationGracePeriodSeconds: 40
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: inference
           image: ghcr.io/godfreylyu/inference-service:1.0.0
@@ -32,8 +38,8 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: '2', memory: 3Gi}
-            limits: {cpu: '4', memory: 6Gi}
+            requests: {cpu: '2', memory: 3Gi, devic.es/dri: '1'}
+            limits: {cpu: '4', memory: 6Gi, devic.es/dri: '1'}
           startupProbe:
             httpGet: {path: /ready, port: health}
             periodSeconds: 10
@@ -45,15 +51,11 @@ spec:
           volumeMounts:
             - {name: models, mountPath: /models}
             - {name: tmp, mountPath: /tmp}
-            # The existing krunkit host must supply its render node; adapt per cluster.
-            - {name: dri, mountPath: /dev/dri}
       volumes:
         - name: models
           persistentVolumeClaim: {claimName: inference-models}
         - name: tmp
           emptyDir: {sizeLimit: 1Gi}
-        - name: dri
-          hostPath: {path: /dev/dri, type: Directory}
 ---
 apiVersion: v1
 kind: Service
@@ -72,6 +74,9 @@ metadata:
 spec:
   podSelector:
     matchLabels: {app: inference-service}
+  # Additive to the namespace default deny: only the review worker reaches Thrift. The
+  # service needs no egress while MODEL_PULL_IF_MISSING is false. Kubelet probes are host
+  # traffic and are not blocked by Calico.
   policyTypes: [Ingress]
   ingress:
     - from:
